@@ -1,11 +1,12 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 
 import { schema } from "./schema";
+import { runMigrations } from "./migrations";
+import { withTransaction } from "./unit-of-work";
 
 export interface DatabaseOptions {
   path?: string;
@@ -21,47 +22,7 @@ function configure(sqlite: DatabaseSync): void {
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec("PRAGMA busy_timeout = 5000");
   sqlite.exec("PRAGMA journal_mode = WAL");
-  sqlite.exec("PRAGMA synchronous = NORMAL");
-}
-
-function runMigrations(sqlite: DatabaseSync, migrationsFolder: string): void {
-  sqlite.exec(`
-    CREATE TABLE IF NOT EXISTS __ledger_migrations (
-      name TEXT PRIMARY KEY NOT NULL,
-      checksum TEXT NOT NULL,
-      applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  if (!existsSync(migrationsFolder)) {
-    throw new Error(`数据库迁移目录不存在：${migrationsFolder}`);
-  }
-
-  const applied = sqlite.prepare("SELECT checksum FROM __ledger_migrations WHERE name = ?");
-  const record = sqlite.prepare("INSERT INTO __ledger_migrations (name, checksum) VALUES (?, ?)");
-
-  for (const fileName of readdirSync(migrationsFolder).filter((name) => /^\d+.*\.sql$/.test(name)).sort()) {
-    const migration = readFileSync(path.join(migrationsFolder, fileName), "utf8");
-    const checksum = createHash("sha256").update(migration).digest("hex");
-    const existing = applied.get(fileName) as { checksum: string } | undefined;
-
-    if (existing) {
-      if (existing.checksum !== checksum) {
-        throw new Error(`已执行的数据库迁移被修改：${fileName}`);
-      }
-      continue;
-    }
-
-    sqlite.exec("BEGIN IMMEDIATE");
-    try {
-      sqlite.exec(migration.replaceAll("--> statement-breakpoint", ""));
-      record.run(fileName, checksum);
-      sqlite.exec("COMMIT");
-    } catch (error) {
-      sqlite.exec("ROLLBACK");
-      throw error;
-    }
-  }
+  sqlite.exec("PRAGMA synchronous = FULL");
 }
 
 function createOrm(sqlite: DatabaseSync) {
@@ -124,16 +85,11 @@ export function getNativeDb(options: DatabaseOptions = {}): DatabaseSync {
 }
 
 export function transaction<T>(callback: (sqlite: DatabaseSync) => T, options: DatabaseOptions = {}): T {
-  const sqlite = getNativeDb(options);
-  sqlite.exec("BEGIN IMMEDIATE");
-  try {
-    const result = callback(sqlite);
-    sqlite.exec("COMMIT");
-    return result;
-  } catch (error) {
-    sqlite.exec("ROLLBACK");
-    throw error;
-  }
+  return withTransaction(getNativeDb(options), "write", callback);
+}
+
+export function readSnapshot<T>(callback: (sqlite: DatabaseSync) => T, options: DatabaseOptions = {}): T {
+  return withTransaction(getNativeDb(options), "read", callback);
 }
 
 export function closeDatabase(databasePath?: string): void {
