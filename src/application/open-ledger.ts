@@ -1,8 +1,6 @@
-import { getNativeDb } from "@/infrastructure/sqlite/client";
+import { readSnapshot } from "@/infrastructure/sqlite";
+import { readOpening } from "@/infrastructure/sqlite/opening";
 
-export function readLedgerOpening(databasePath?: string): { accounts: number; transactions: number } {
-  const sqlite = getNativeDb({ path: databasePath });
-  const row = sqlite.prepare(`SELECT (SELECT COUNT(*) FROM accounts) AS accounts,
-    (SELECT COUNT(*) FROM source_transactions) AS transactions`).get();
-  return { accounts: Number(row?.accounts), transactions: Number(row?.transactions) };
+export function readLedgerOpening(databasePath?: string) {
+  return readSnapshot(readOpening, { path: databasePath });
 }
