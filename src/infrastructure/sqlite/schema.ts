@@ -246,7 +246,17 @@ export const auditLogs = sqliteTable(
   (table) => [index("audit_logs_entity_idx").on(table.entityType, table.entityId)],
 );
 
+export const importWorkflows = sqliteTable("import_workflows", {
+  id: text("id").primaryKey().notNull(),
+  state: text("state").$type<"pending" | "committed">().notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  payload: text("payload").notNull(),
+  mappingKey: text("mapping_key"),
+}, table => [index("import_workflows_expiry_idx").on(table.expiresAt)]);
+
 export const schema = {
+  importWorkflows,
   accounts,
   importBatches,
   importFiles,
