@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, ArrowLeftRight, BookOpenCheck, FileUp, ShieldCheck, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, BarChart3, ArrowLeftRight, BookOpenCheck, FileUp, ShieldCheck, type LucideIcon } from "lucide-react";
 
 const navigation: { href: string; label: string; shortLabel?: string; icon: LucideIcon }[] = [
   { href: "/", label: "总览", icon: LayoutDashboard },
   { href: "/import", label: "导入", icon: FileUp },
   { href: "/reviews", label: "待复核", icon: BookOpenCheck },
   { href: "/transactions", label: "流水", icon: ArrowLeftRight },
+  { href: "/statistics", label: "统计", icon: BarChart3 },
 ];
 
 function isActive(pathname: string, href: string) {
