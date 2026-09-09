@@ -28,6 +28,8 @@ interface AccountOption {
   name: string;
   kind?: string;
   accountHint?: string;
+  source?: string | null;
+  isArchived?: boolean;
 }
 
 type AccountsPayload = AccountOption[] | { items: AccountOption[] };
@@ -87,7 +89,8 @@ export default function ImportPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const accountsQuery = useApi<AccountsPayload>("/api/accounts");
-  const accounts = Array.isArray(accountsQuery.data) ? accountsQuery.data : accountsQuery.data?.items ?? [];
+  const accounts = (Array.isArray(accountsQuery.data) ? accountsQuery.data : accountsQuery.data?.items ?? [])
+    .filter(account => !account.isArchived);
 
   useEffect(() => {
     const saved = readHint();
@@ -145,11 +148,8 @@ export default function ImportPage() {
       setPreview(response);
       const suggested: Record<string, string> = {};
       response.files.forEach((file) => {
-        const matched = accounts.find((account) => (
-          file.accountHint &&
-          (account.name.includes(file.accountHint) || account.accountHint === file.accountHint)
-        ));
-        if (matched) suggested[file.token] = String(matched.id);
+        const matches = accounts.filter(account => file.accountHint && account.source === file.source && account.accountHint === file.accountHint);
+        if (matches.length === 1) suggested[file.token] = String(matches[0].id);
       });
       setMappings(suggested);
       saveHint({ id: response.previewId, mappings: suggested });
@@ -202,7 +202,7 @@ export default function ImportPage() {
       <PageHeader
         eyebrow="导入中心"
         title="导入账单"
-        description="原文件会按哈希留存，确认后只保存导入证据与标准来源流水，并执行银行卡支付顺序匹配。"
+        description="本机暂存预览 30 分钟；确认后按内容归档原件、写入流水并自动对账。"
         actions={files.length || preview || result || error ? (
           <button className="button secondary" type="button" onClick={reset} disabled={Boolean(busy)}>
             <RotateCcw size={16} /> 重新开始
@@ -326,7 +326,7 @@ export default function ImportPage() {
                 ))}
               </div>
               <div className={styles.commitBar}>
-                <p>下一步只解析文件并生成预览，不会写入本地数据库。</p>
+                <p>预览会在本机账本暂存文件和解析结果，不会新增正式流水。</p>
                 <button className="button" type="button" disabled={busy !== null} onClick={runPreview}>
                   {busy === "preview" ? "正在解析…" : "生成导入预览"} <ChevronRight size={16} />
                 </button>
@@ -387,7 +387,12 @@ export default function ImportPage() {
                     <span>记入账户</span>
                     <select
                       value={mappings[file.token] ?? ""}
-                      onChange={(event) => setMappings(current => { const next = { ...current, [file.token]: event.target.value }; saveHint({ id: preview.previewId, mappings: next }); return next; })}
+                      disabled={Boolean(busy)}
+                      onChange={(event) => {
+                        const next = { ...mappings, [file.token]: event.target.value };
+                        setMappings(next);
+                        saveHint({ id: preview.previewId, mappings: next });
+                      }}
                     >
                       <option value="">使用识别结果 / 稍后设置</option>
                       {accounts.map((account) => (
@@ -471,11 +476,11 @@ export default function ImportPage() {
           <div className={styles.commitBar}>
             <p>
               {preview.canCommit
-                ? "提交后将保存原始证据与标准来源流水，并仅运行银行卡支付顺序匹配；重复文件不会重复写入。"
+                ? "提交后保存原始证据并自动对账；重复文件不会重复记账。"
                 : "存在无法识别的关键表头或账户，请更换文件后重新预览。"}
             </p>
             <div style={{ display: "flex", gap: 8 }}>
-              <button className="button secondary" type="button" onClick={() => setPreview(null)}>返回选文件</button>
+              <button className="button secondary" type="button" disabled={Boolean(busy)} onClick={() => { saveHint(); setPreview(null); }}>返回选文件</button>
               <button className="button" type="button" disabled={!preview.canCommit || busy !== null} onClick={commit}>
                 {busy === "commit" ? "正在写入…" : "确认并导入"} <CheckCircle2 size={16} />
               </button>

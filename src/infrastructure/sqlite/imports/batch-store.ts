@@ -22,8 +22,9 @@ function ensureAccount(sqlite: DatabaseSync, file: CachedPreviewFile, mappedAcco
   }
 
   const existing = sqlite
-    .prepare("SELECT id FROM accounts WHERE source = ? AND account_hint = ? AND is_archived = 0 LIMIT 1")
-    .get(file.parsed.source, file.parsed.accountHint) as { id: number } | undefined;
+    .prepare("SELECT id, is_archived AS archived FROM accounts WHERE source = ? AND account_hint = ? LIMIT 1")
+    .get(file.parsed.source, file.parsed.accountHint) as { id: number; archived: number } | undefined;
+  if (existing?.archived) throw new ImportMappingError(`${file.name} 对应的账户已归档，请先恢复或改选其他账户`);
   if (existing) return existing.id;
 
   const isCredit = file.parsed.source === "icbc_credit_unionpay" || file.parsed.source === "icbc_credit_visa";
@@ -105,8 +106,8 @@ function updatePlatformTransaction(
   accountId: number,
   fingerprint: string,
 ): void {
-  const stored = sqlite.prepare("SELECT semantic_fingerprint AS semanticFingerprint FROM source_transactions WHERE id = ?").get(id) as { semanticFingerprint: string | null } | undefined;
-  const evidenceChanged = stored?.semanticFingerprint !== fingerprint;
+  const stored = sqlite.prepare("SELECT semantic_fingerprint AS semanticFingerprint, account_id AS accountId FROM source_transactions WHERE id = ?").get(id) as { semanticFingerprint: string | null; accountId: number } | undefined;
+  const evidenceChanged = stored?.semanticFingerprint !== fingerprint || stored.accountId !== accountId;
   sqlite
     .prepare(
       `UPDATE source_transactions SET

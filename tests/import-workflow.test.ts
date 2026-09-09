@@ -52,3 +52,15 @@ it("rejects an expired preview before writing archive or ledger entries", async 
   expect(() => commitImport(preview.previewId, { databasePath, dataDirectory: directory })).toThrow(/已过期/);
   expect(existsSync(path.join(directory, "imports"))).toBe(false);
 });
+
+it("returns a recoverable mapping error when the matching source account was archived", async () => {
+  const { sqlite, directory, databasePath } = createTestLedger();
+  const options = { databasePath, dataDirectory: directory };
+  const preview = await previewImport([{ name: "archived.csv", data: Buffer.from(syntheticWechat) }], options);
+  sqlite.prepare("INSERT INTO accounts(name,kind,source,account_hint,is_archived) VALUES ('历史','asset','wechat',?,1)").run(preview.files[0].accountHint!);
+  expect(() => commitImport(preview.previewId, options)).toThrow(/请先恢复或改选其他账户/);
+  expect(sqlite.prepare("SELECT count(*) AS n FROM import_batches").get()).toEqual({ n: 0 });
+  expect(recoverImport(preview.previewId, databasePath).state).toBe("pending");
+  sqlite.exec("UPDATE accounts SET is_archived = 0");
+  expect(commitImport(preview.previewId, options).insertedRows).toBe(1);
+});
