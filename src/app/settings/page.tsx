@@ -346,8 +346,8 @@ export default function SettingsPage() {
           {tab === "rules" ? (
             <EmptyState
               icon={Settings2}
-              title="分类规则功能待重写"
-              description="现有分类规则与商户别名逻辑已移除，此区域暂时留空。"
+              title="自动分类规则"
+              description="分类依据账单原始字段与配对证据自动计算。请在“流水类别”查看规则说明与数量；当前版本不提供自定义规则或商户别名。"
             />
           ) : null}
 
@@ -389,7 +389,7 @@ export default function SettingsPage() {
                     <div><strong>清空本地数据库</strong><span>清空账本业务数据；归档原件保留，生产模式不可用</span></div>
                   </div>
                   <span>重新初始化</span>
-                  <Badge tone="danger">临时开发功能</Badge>
+                  <Badge tone="danger">仅限开发环境</Badge>
                   <button className="button danger" type="button" disabled={busy || !resetPolicy.data?.allowed} onClick={clearDatabase}>
                     <Trash2 size={15} /> 清空
                   </button>

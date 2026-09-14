@@ -1,5 +1,7 @@
 "use client";
 
+import { readableIssue } from "@/presentation/client/review-issue";
+
 import { useEffect, useState } from "react";
 import { Check, CheckCircle2, CircleSlash2, EyeOff, Link2, RefreshCw, X } from "lucide-react";
 
@@ -42,7 +44,8 @@ function reviewKindLabel(kind: ReviewKind) {
 function groupTitle(item: ReviewItem) {
   if (item.reviewKind !== "ordered" && item.flowPair) {
     const subject = reviewKindLabel(item.reviewKind);
-    if (item.flowPair.issueMessage) return item.flowPair.issueMessage;
+    const issue = readableIssue(item.flowPair.issueMessage, item.flowPair.issueCode);
+    if (issue) return issue;
     if (item.status === "auto_confirmed" || item.status === "confirmed") return "平台与银行卡双端记录已对应";
     if (item.status === "rejected") return `该${subject}对应关系已拒绝`;
     if (item.status === "ignored") return `该${subject}对应关系已忽略`;
@@ -96,6 +99,7 @@ function OrderedGroupPanel({
   onDecide: (action: DecisionAction) => void;
 }) {
   const group = item.ordered;
+  const issue = readableIssue(group.issueMessage, group.issueCode);
   const canDecide = item.status === "pending" || item.status === "auto_confirmed";
   const allocationByPlatform = new Map(
     group.allocations.map((allocation) => [allocation.platformTransactionId, allocation]),
@@ -112,8 +116,8 @@ function OrderedGroupPanel({
       <div className={styles.orderedIssue}>
         <div>
           <strong>{groupTitle(item)}</strong>
-          <p>{group.issueMessage || groupMeta}</p>
-          {group.issueMessage ? <p>{groupMeta}</p> : null}
+          <p>{issue || groupMeta}</p>
+          {issue ? <p>{groupMeta}</p> : null}
         </div>
         <Badge tone={group.completeProposal ? "success" : "danger"}>
           {group.summary.matchedChargeCount}/{group.summary.platformChargeCount} 笔扣款
