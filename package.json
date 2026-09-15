@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "package": "node scripts/package.mjs",
     "test:release": "node scripts/verify-release.mjs",
-    "test:e2e": "node scripts/verify-release.mjs"
+    "test:e2e": "node scripts/verify-release.mjs",
+    "test:compat": "node scripts/compatibility.mjs"
   },
   "dependencies": {
     "decimal.js": "10.6.0",
