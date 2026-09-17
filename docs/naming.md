@@ -29,9 +29,9 @@
 
 对应代码：
 
-- 类型：[`contracts.ts`](../src/lib/contracts.ts) 的 `FlowDirection`、`FlowKind`、`FlowDisplay`
-- 规则与标签：[`flow-display.ts`](../src/lib/flow-display.ts) 的 `classifyFlowDisplay()`、`FLOW_DISPLAY_DEFINITIONS`、`flowDisplayLabel()`、`flowKindOf()`
-- 表结构：[`schema.ts`](../src/lib/db/schema.ts) 的 `sourceTransactions`、`orderedReconciliationGroups`
+- 类型：[`contracts.ts`](../src/domain/ledger/contracts.ts) 的 `FlowDirection`、`FlowKind`、`FlowDisplay`
+- 规则与标签：[`flow-display.ts`](../src/domain/ledger/flow-display.ts) 的 `classifyFlowDisplay()`、`FLOW_DISPLAY_DEFINITIONS`、`flowDisplayLabel()`、`flowKindOf()`
+- 表结构：[`schema.ts`](../src/infrastructure/sqlite/schema.ts) 的 `sourceTransactions`、`orderedReconciliationGroups`
 
 ## 3. 枚举
 
@@ -64,7 +64,7 @@ type FlowDisplay = FlowKind | "income" | "expense";
 
 ## 5. 命名规则
 
-1. 跨层结构禁止裸 `type`、`category`、`status`；必须带域前缀（`statement_*` / `flow_*` / `match_*` / `review_*`）。
+1. 新增跨层分类字段禁止裸 `type`、`category`；保留原有交易 `status`，其他状态/分类需带域前缀（`statement_*` / `flow_*` / `match_*` / `review_*`）。
 2. 枚举成员必须被字段名覆盖：`flow_kind` 只放路径，`flow_direction` 只放方向，`flow_display` 才允许两者混合。
 3. 数据库列名与 TS 属性名机械对应（snake_case ↔ camelCase），不允许 `type: text("source_type")` 这种错位。
 4. 中文标签只允许存在于 `FLOW_DISPLAY_DEFINITIONS`；页面里只做“取值 → 查表”，不得硬编码类别词。
@@ -81,7 +81,7 @@ type FlowDisplay = FlowKind | "income" | "expense";
 
 如果按“方向推导类别”，这 22 笔会掉进“未分类”，收入 570 → 566、支出 3860 → 3842、未分类 69 → 91，徽章与统计都会变。
 
-所以 `flow_display` 必须持久化，不能由前端或查询时实时推导。相关规则在 `classifyFlowDisplay()` 里（平台收益类判定、配对兜底）。
+所以 `flow_display` 必须持久化，前端不重新推导；旧库未填充的行沿用统计查询的兼容兜底。相关规则在 `classifyFlowDisplay()` 里（平台收益类判定、配对兜底）。
 
 ## 7. 变更清单
 
@@ -100,7 +100,7 @@ type FlowDisplay = FlowKind | "income" | "expense";
 4. **验收**
    - `tsc --noEmit`、`npm test`、`npm run build`；
    - 比对 `/api/statistics` 的收支与笔数、`/api/flow-displays` 的七类计数；
-   - 本地护栏测试 `src/lib/naming.test.ts` 会扫描 `src/**/*.ts`，命中旧名即失败。
+   - 版本化护栏测试 `tests/architecture.test.ts` 会扫描 `src/**/*.ts` 与 `src/**/*.tsx`，命中旧名即失败。
 
 ## 8. 废弃名清单
 
