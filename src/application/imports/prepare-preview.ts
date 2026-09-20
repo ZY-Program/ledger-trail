@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ImportPreviewFile } from "@/domain/ledger/contracts";
+import { addMinor } from "@/domain/ledger/money";
 import { hashBytes } from "@/infrastructure/evidence/originals";
 import { detectStatementAdapter } from "@/infrastructure/statements/adapters";
 import { summarizeImportExclusions } from "@/infrastructure/statements/exclusions";
@@ -12,8 +13,8 @@ function totalsFor(parsed: AdapterParseResult): ImportPreviewFile["totals"] {
   const totals: ImportPreviewFile["totals"] = {};
   for (const item of parsed.transactions) {
     const total = (totals[item.currency] ??= { incomeMinor: 0, expenseMinor: 0 });
-    if (item.flowDirection === "in") total.incomeMinor += item.amountMinor;
-    if (item.flowDirection === "out") total.expenseMinor += item.amountMinor;
+    if (item.flowDirection === "in") total.incomeMinor = addMinor(total.incomeMinor, item.amountMinor);
+    if (item.flowDirection === "out") total.expenseMinor = addMinor(total.expenseMinor, item.amountMinor);
   }
   return totals;
 }

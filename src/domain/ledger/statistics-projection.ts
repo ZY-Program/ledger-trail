@@ -1,5 +1,6 @@
 import type { FlowDisplay, LedgerStatistics, ReconciliationCoverage, StatisticsResponse } from "@/domain/ledger/contracts";
 import { classifyFlowDisplay, flowDisplayLabel } from "@/domain/ledger/flow-display";
+import { addMinor } from "@/domain/ledger/money";
 import { isEligibleOrderedPlatformFlow, linkedAlipayOriginalIds, type OrderedMatchTransaction } from "@/domain/reconciliation/ordered-matcher";
 
 export type StatisticsFilters = { currency: string; from?: string; to?: string };
@@ -81,7 +82,7 @@ function addCategory(
   amountMinor: number,
 ): void {
   const current = categories.get(name) ?? { name, amountMinor: 0, count: 0 };
-  current.amountMinor += amountMinor;
+  current.amountMinor = addMinor(current.amountMinor, amountMinor);
   current.count += 1;
   categories.set(name, current);
 }
@@ -95,7 +96,7 @@ function addFlow(
   if (!source || !target || source === target || valueMinor <= 0) return;
   const key = source + "\u0000" + target;
   const current = flows.get(key) ?? { source, target, valueMinor: 0, count: 0 };
-  current.valueMinor += valueMinor;
+  current.valueMinor = addMinor(current.valueMinor, valueMinor);
   current.count += 1;
   flows.set(key, current);
 }
@@ -170,14 +171,14 @@ function buildLedgerStatistics(input: StatisticsInput, filters: StatisticsFilter
     if (refundCredit || category === "income" || category === "expense") {
       const item = trend.get(period) ?? { period, incomeMinor: 0, expenseMinor: 0 };
       if (refundCredit) {
-        refundMinor += row.amountMinor;
-        item.expenseMinor -= row.amountMinor;
+        refundMinor = addMinor(refundMinor, row.amountMinor);
+        item.expenseMinor = addMinor(item.expenseMinor, -row.amountMinor);
       } else if (category === "income") {
-        incomeMinor += row.amountMinor;
-        item.incomeMinor += row.amountMinor;
+        incomeMinor = addMinor(incomeMinor, row.amountMinor);
+        item.incomeMinor = addMinor(item.incomeMinor, row.amountMinor);
       } else if (category === "expense") {
-        expenseGrossMinor += row.amountMinor;
-        item.expenseMinor += row.amountMinor;
+        expenseGrossMinor = addMinor(expenseGrossMinor, row.amountMinor);
+        item.expenseMinor = addMinor(item.expenseMinor, row.amountMinor);
       }
       trend.set(period, item);
     }
@@ -211,12 +212,12 @@ function buildLedgerStatistics(input: StatisticsInput, filters: StatisticsFilter
     }
   }
 
-  const expenseMinor = expenseGrossMinor - refundMinor;
+  const expenseMinor = addMinor(expenseGrossMinor, -refundMinor);
   return {
     currency: filters.currency,
     incomeMinor,
     expenseMinor,
-    balanceMinor: incomeMinor - expenseMinor,
+    balanceMinor: addMinor(incomeMinor, -expenseMinor),
     refundMinor,
     transactionCount: representedRows.length,
     trendGranularity: granularity,
@@ -244,7 +245,7 @@ function buildReconciliationCoverage(input: StatisticsInput, filters: Statistics
     currency: filters.currency,
     pendingCount: unmatched.length,
     pendingReviewGroupCount,
-    unmatchedMinor: unmatched.reduce((sum, row) => sum + row.amountMinor, 0),
+    unmatchedMinor: unmatched.reduce((sum, row) => addMinor(sum, row.amountMinor), 0),
     coverage: eligible.length ? matched.length / eligible.length : 0,
     coverageMatchedCount: matched.length,
     coverageEligibleCount: eligible.length,
