@@ -26,7 +26,8 @@ export function loadFlowPairMatchInput(sqlite: DatabaseSync): FlowPairMatchInput
     "FROM source_transactions",
   ).all() as unknown as FlowPairCandidate[];
   const accounts = sqlite.prepare(
-    "SELECT id, source, account_hint AS accountHint FROM accounts WHERE is_archived = 0",
+    // Archiving disables future imports, while the account still identifies historical evidence.
+    "SELECT id, source, account_hint AS accountHint FROM accounts",
   ).all() as unknown as FlowPairAccount[];
   return { rows, accounts };
 }
