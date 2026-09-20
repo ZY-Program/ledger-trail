@@ -185,6 +185,18 @@ export function persistOrderedDrafts(sqlite: DatabaseSync, drafts: OrderedMatchG
       )
       .all() as unknown as StoredGroup[];
     const byKey = new Map(stored.map((group) => [group.groupKey, group]));
+    // The matcher excludes manually decided members. A remaining same-day queue
+    // still has the same business key, so persist it separately from each frozen
+    // decision. Reuse the first engine key on rerun instead of adding new groups.
+    drafts = drafts.map((draft) => {
+      let groupKey = draft.groupKey;
+      let existing = byKey.get(groupKey);
+      while (existing?.decisionSource === "user") {
+        groupKey = `${draft.groupKey}:after:${existing.id}`;
+        existing = byKey.get(groupKey);
+      }
+      return groupKey === draft.groupKey ? draft : { ...draft, groupKey };
+    });
     const activeKeys = new Set(drafts.map((draft) => draft.groupKey));
 
     for (const group of stored) {
