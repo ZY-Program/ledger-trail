@@ -29,7 +29,14 @@ export function loadFlowPairMatchInput(sqlite: DatabaseSync): FlowPairMatchInput
     // Archiving disables future imports, while the account still identifies historical evidence.
     "SELECT id, source, account_hint AS accountHint FROM accounts",
   ).all() as unknown as FlowPairAccount[];
-  return { rows, accounts };
+  const confirmedAllocations = sqlite.prepare(
+    "SELECT ora.platform_transaction_id AS platformTransactionId, ora.bank_transaction_id AS bankTransactionId " +
+    "FROM ordered_reconciliation_allocations ora " +
+    "JOIN ordered_reconciliation_groups org ON org.id = ora.group_id " +
+    "WHERE org.review_kind IN ('flow_pair', 'investment_pair') " +
+    "AND org.status = 'confirmed' AND org.decision_source = 'user'",
+  ).all() as unknown as NonNullable<FlowPairMatchInput["confirmedAllocations"]>;
+  return { rows, accounts, confirmedAllocations };
 }
 
 export function persistPairReviewDrafts(

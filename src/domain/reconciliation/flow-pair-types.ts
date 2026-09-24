@@ -46,6 +46,7 @@ export type FlowPairDraftBase = Omit<FlowPairDraft, "groupKey" | "status" | "iss
 export interface FlowPairMatchInput {
   rows: FlowPairCandidate[];
   accounts: FlowPairAccount[];
+  confirmedAllocations?: Array<{ platformTransactionId: number; bankTransactionId: number }>;
 }
 
 export interface BankTransferPair {

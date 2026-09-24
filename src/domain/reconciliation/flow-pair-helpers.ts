@@ -5,6 +5,7 @@ import type {
   FlowPairAccount,
   FlowPairDraft,
   FlowPairDraftBase,
+  FlowPairMatchInput,
   StoredFlowEvidence,
 } from "./flow-pair-types";
 
@@ -56,16 +57,34 @@ export function finalizePairDrafts(
   bases: FlowPairDraftBase[],
   groupKey: (base: FlowPairDraftBase) => string,
   ambiguousMessage: (base: FlowPairDraftBase) => string,
+  confirmedAllocations: FlowPairMatchInput["confirmedAllocations"] = [],
 ): FlowPairDraft[] {
+  const reservedBankIds = new Set(confirmedAllocations.map(allocation => allocation.bankTransactionId));
+  const confirmedPlatformIds = new Set(confirmedAllocations.map(allocation => allocation.platformTransactionId));
+  const availableBases = bases.map(base => {
+    if (confirmedPlatformIds.has(base.platform.id)) return base;
+    const available = base.candidates.filter(candidate => !reservedBankIds.has(candidate.id));
+    return available.length ? { ...base, candidates: available } : base;
+  });
   const uniqueByBankId = new Map<number, number>();
-  for (const base of bases) {
+  for (const base of availableBases) {
+    if (confirmedPlatformIds.has(base.platform.id)) continue;
     if (base.candidates.length !== 1) continue;
     const bankId = base.candidates[0].id;
     uniqueByBankId.set(bankId, (uniqueByBankId.get(bankId) ?? 0) + 1);
   }
 
-  return bases.map((base) => {
+  return availableBases.map((base) => {
     const key = groupKey(base);
+    if (!confirmedPlatformIds.has(base.platform.id) && base.candidates.every(candidate => reservedBankIds.has(candidate.id))) {
+      return {
+        ...base,
+        groupKey: key,
+        status: "pending",
+        issueCode: "shared_candidate",
+        issueMessage: "银行卡候选流水已被人工确认的配对占用，请核对原始证据。",
+      };
+    }
     if (base.candidates.length > 1) {
       return {
         ...base,

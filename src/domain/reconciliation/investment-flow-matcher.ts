@@ -47,5 +47,6 @@ export function matchInvestmentFlows(input: FlowPairMatchInput): FlowPairDraft[]
     bases,
     (base) => "investment-pair:" + base.flowKind + ":" + base.platform.id,
     (base) => "?? " + base.candidates.length + " ????????????????????????????",
+    input.confirmedAllocations,
   );
 }

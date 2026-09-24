@@ -52,3 +52,51 @@ it.each(["confirmed", "auto_confirmed"])("R04: keeps both sides of a %s withdraw
     }]);
   }
 });
+
+it("R05: reserves a manually selected deposit when a later withdrawal can only use that deposit", async () => {
+  createTestLedger();
+  await importStatements(withdrawal("original", "100.00"), deposits("99.90", "100.00"));
+  const [original] = listReviews("pending", "flow_pair");
+  const selected = original.flowPair!.candidates.find(candidate => candidate.amountMinor === 9_990)!;
+  expect(decideReviewGroup(original.id, "confirm", { candidateBankTransactionId: selected.id })).toMatchObject({
+    review: { status: "confirmed" },
+  });
+
+  await importStatements(withdrawal("later", "99.90"));
+  for (let rerun = 0; rerun < 3; rerun += 1) {
+    const groups = listReviews("all", "flow_pair");
+    expect(groups).toHaveLength(2);
+    expect(groups.find(group => group.id === original.id)).toMatchObject({
+      status: "confirmed", flowPair: { selectedBankTransactionId: selected.id },
+      ordered: { allocations: [{
+        platformTransactionId: original.flowPair!.platform.id,
+        bankTransactionId: selected.id, allocatedMinor: 10_000, platformSequence: 0, bankSequence: 0,
+      }] },
+    });
+    const later = groups.find(group => group.id !== original.id)!;
+    expect(later).toMatchObject({ status: "pending", flowPair: { issueCode: "shared_candidate" }, ordered: { allocations: [] } });
+    expect(() => decideReviewGroup(later.id, "confirm", { candidateBankTransactionId: selected.id })).toThrow(/已被另一条配对记录占用/);
+    expect(listReviews("all", "flow_pair").filter(group => group.status === "confirmed")).toHaveLength(1);
+    runReconciliation();
+  }
+});
+
+it("R05: releases a manual claim after the original platform evidence changes", async () => {
+  createTestLedger();
+  await importStatements(withdrawal("original", "100.00"), deposits("99.90", "100.00"));
+  const [original] = listReviews("pending", "flow_pair");
+  const selected = original.flowPair!.candidates.find(candidate => candidate.amountMinor === 9_990)!;
+  decideReviewGroup(original.id, "confirm", { candidateBankTransactionId: selected.id });
+  await importStatements(withdrawal("later", "99.90"));
+  expect(listReviews("pending", "flow_pair")).toMatchObject([{ flowPair: { issueCode: "shared_candidate" } }]);
+
+  await importStatements(withdrawal("original", "100.01"));
+  for (let rerun = 0; rerun < 2; rerun += 1) {
+    const groups = listReviews("all", "flow_pair");
+    expect(groups.find(group => group.id === original.id)).toMatchObject({ status: "pending", flowPair: { issueCode: "source_changed" } });
+    expect(groups.find(group => group.id !== original.id)).toMatchObject({
+      status: "auto_confirmed", flowPair: { selectedBankTransactionId: selected.id },
+    });
+    runReconciliation();
+  }
+});
