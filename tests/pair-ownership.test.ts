@@ -100,3 +100,31 @@ it("R05: releases a manual claim after the original platform evidence changes", 
     runReconciliation();
   }
 });
+
+it("R02: retains an invalidated manual review without stale candidates when evidence no longer matches", async () => {
+  createTestLedger();
+  await importStatements(withdrawal("original", "100.00"), deposits("100.00"));
+  const [original] = listReviews("all", "flow_pair");
+  const bankId = original.flowPair!.selectedBankTransactionId!;
+  decideReviewGroup(original.id, "confirm");
+
+  await importStatements(withdrawal("original", "200.00"));
+  for (let rerun = 0; rerun < 2; rerun += 1) {
+    expect(listReviews("all", "flow_pair")).toMatchObject([{
+      id: original.id, status: "pending",
+      flowPair: { issueCode: "source_changed", amountMinor: 20_000, candidates: [] },
+      ordered: { allocations: [], bank: [], summary: {
+        platformChargeCount: 1, platformEvidenceCount: 1, platformAmounts: [20_000],
+        bankRecordCount: 0, matchedChargeCount: 0, bankAmounts: [],
+      } },
+    }]);
+    expect(() => decideReviewGroup(original.id, "confirm", { candidateBankTransactionId: bankId })).toThrow(/选择一条银行卡候选流水/);
+    runReconciliation();
+  }
+
+  await importStatements(deposits("200.00"));
+  const [refreshed] = listReviews("pending", "flow_pair");
+  expect(refreshed).toMatchObject({ id: original.id, flowPair: { issueCode: "source_changed", candidates: [{ amountMinor: 20_000 }] } });
+  decideReviewGroup(refreshed.id, "confirm", { candidateBankTransactionId: refreshed.flowPair!.candidates[0].id });
+  expect(getStatistics().ledger).toMatchObject({ expenseMinor: 0, incomeMinor: 10_000 });
+});
