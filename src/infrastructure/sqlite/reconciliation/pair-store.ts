@@ -18,6 +18,29 @@ interface StoredFlowPairGroup {
   issueCode?: string | null;
 }
 
+function retainChangedReviewWithoutCandidates(sqlite: DatabaseSync, groupId: number): void {
+  const platform = sqlite.prepare(
+    "SELECT st.source, st.occurred_at AS occurredAt, st.currency, st.amount_minor AS amountMinor " +
+    "FROM ordered_reconciliation_members orm JOIN source_transactions st ON st.id = orm.source_transaction_id " +
+    "WHERE orm.group_id = ? AND orm.role = 'platform' LIMIT 1",
+  ).get(groupId) as { source: string; occurredAt: string; currency: string; amountMinor: number } | undefined;
+  sqlite.prepare("DELETE FROM ordered_reconciliation_allocations WHERE group_id = ?").run(groupId);
+  sqlite.prepare("DELETE FROM ordered_reconciliation_members WHERE group_id = ? AND role = 'bank'").run(groupId);
+  if (!platform) return;
+  const summary = {
+    platformChargeCount: 1,
+    platformEvidenceCount: 1,
+    bankRecordCount: 0,
+    matchedChargeCount: 0,
+    platformAmounts: [platform.amountMinor],
+    bankAmounts: [],
+  };
+  sqlite.prepare(
+    "UPDATE ordered_reconciliation_groups SET bank_account_id = NULL, platform_source = ?, occurred_date = ?, " +
+    "currency = ?, evidence_json = ?, issue_message = '来源流水已更新，请重新复核。', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+  ).run(platform.source, platform.occurredAt.slice(0, 10), platform.currency, JSON.stringify(summary), groupId);
+}
+
 export function loadFlowPairMatchInput(sqlite: DatabaseSync): FlowPairMatchInput {
   const rows = sqlite.prepare(
     "SELECT id, account_id AS accountId, source, occurred_at AS occurredAt, flow_direction AS flowDirection, status, " +
@@ -26,9 +49,17 @@ export function loadFlowPairMatchInput(sqlite: DatabaseSync): FlowPairMatchInput
     "FROM source_transactions",
   ).all() as unknown as FlowPairCandidate[];
   const accounts = sqlite.prepare(
-    "SELECT id, source, account_hint AS accountHint FROM accounts WHERE is_archived = 0",
+    // Archiving disables future imports, while the account still identifies historical evidence.
+    "SELECT id, source, account_hint AS accountHint FROM accounts",
   ).all() as unknown as FlowPairAccount[];
-  return { rows, accounts };
+  const confirmedAllocations = sqlite.prepare(
+    "SELECT ora.platform_transaction_id AS platformTransactionId, ora.bank_transaction_id AS bankTransactionId " +
+    "FROM ordered_reconciliation_allocations ora " +
+    "JOIN ordered_reconciliation_groups org ON org.id = ora.group_id " +
+    "WHERE org.review_kind IN ('flow_pair', 'investment_pair') " +
+    "AND org.status = 'confirmed' AND org.decision_source = 'user'",
+  ).all() as unknown as NonNullable<FlowPairMatchInput["confirmedAllocations"]>;
+  return { rows, accounts, confirmedAllocations };
 }
 
 export function persistPairReviewDrafts(
@@ -44,7 +75,8 @@ export function persistPairReviewDrafts(
   const activeKeys = new Set(drafts.map((draft) => draft.groupKey));
   for (const group of stored) {
     if (group.decisionSource === "engine" && !activeKeys.has(group.groupKey)) {
-      sqlite.prepare("DELETE FROM ordered_reconciliation_groups WHERE id = ?").run(group.id);
+      if (group.issueCode === "source_changed") retainChangedReviewWithoutCandidates(sqlite, group.id);
+      else sqlite.prepare("DELETE FROM ordered_reconciliation_groups WHERE id = ?").run(group.id);
     }
   }
 
