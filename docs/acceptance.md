@@ -48,3 +48,15 @@
 | M02 | 两笔安全整数分 4503599627370496 和 4503599627370497 合计超界时明确拒绝，不能静默舍入，既有合法金额不变。 | 旧统计少 1 分。 |
 | V02 | 对真实解压包运行连续写入反例，保留原有 18 组读模型、CSV 和两轮重算差分。 | 只验历史快照无法覆盖后续操作。 |
 | V03 | 按运行环境记录可复查的 CI 结果，明确列出尚未执行的组合，禁止将失败构建当成已验收制品。 | 工作流配置不能证明远端执行成功。 |
+
+复审新增的 R02 反例也纳入闭环。已确认的 100 元提现改为 200 元且不再有有效候选时，原组应保持 `source_changed` 待复核，旧候选和分配应清除，原确认与失效审计应保留。补齐有效到账后可重新确认。
+
+| ID | 本次回归入口 |
+| --- | --- |
+| R03 | `tests/ordered-evidence.test.ts`，人工确认、拒绝、忽略后的补导，来源更正及重复重算 |
+| R04 / R05 / R02 | `tests/pair-ownership.test.ts`、`tests/reconciliation/confirmed-pair-allocation.test.ts`，归档、独占、释放和无候选的来源变化 |
+| U01 | `tests/review-issue.test.ts`，使用真实匹配器生成混有数量与费率的旧提示 |
+| Q02 | `tests/review-queue.test.ts`，独立金额、最大安全分、非法金额和默认接口兼容 |
+| M02 | `tests/statistics-money*.test.ts`、`tests/import-money.test.ts`、`tests/money.test.ts`，安全聚合、422 和精确显示 |
+| V02 | `tests/release-scenarios.test.ts`、`scripts/lib/release-scenarios.mjs`，实际解压包的连续写入 |
+| V03 | `tests/ci-verification.test.ts`，失败制品、未执行状态、信号与后代进程清理 |
