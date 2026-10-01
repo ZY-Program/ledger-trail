@@ -18,6 +18,7 @@
     "test:e2e": "node scripts/verify-release.mjs",
     "test:domain": "vitest run tests/reconciliation tests/read-projections.test.ts",
     "test:integration": "vitest run tests/import-workflow.test.ts tests/import-evidence.test.ts tests/statistics.test.ts tests/reviews.test.ts tests/reset.test.ts tests/accounts.test.ts tests/migrations.test.ts tests/remapping.test.ts",
+    "verify:ci": "node scripts/ci/verify.mjs",
     "verify": "npm run typecheck && npm test && npm run build && npm run package && npm run test:release"
   },
   "dependencies": {
