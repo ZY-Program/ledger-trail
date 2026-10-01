@@ -188,3 +188,6 @@ export interface StatisticsResponse {
   reconciliation: ReconciliationCoverage;
   availableCurrencies: string[];
 }
+
+/** Application-computed gross platform evidence for the review queue label. */
+export type ReviewQueueItem = ReviewItem & { amountMinor: number };

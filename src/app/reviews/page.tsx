@@ -8,14 +8,14 @@ import { Check, CheckCircle2, CircleSlash2, EyeOff, Link2, RefreshCw, X } from "
 import { Badge, EmptyState, ErrorState, LoadingState, PageHeader, SegmentedControl, formatSourceDateTime, sourceLabel } from "@/presentation/components/ui";
 import styles from "@/presentation/components/workspace.module.css";
 import { apiRequest, useApi } from "@/presentation/client/use-api";
-import type { ReviewItem, ReviewKind, ReviewStatus, TransactionView } from "@/domain/ledger/contracts";
+import type { ReviewItem, ReviewKind, ReviewQueueItem, ReviewStatus, TransactionView } from "@/domain/ledger/contracts";
 import { flowDisplayLabel } from "@/domain/ledger/flow-display";
 import { formatMoney } from "@/domain/ledger/money";
 
 type ReviewFilter = "pending" | "auto_confirmed" | "confirmed" | "rejected" | "ignored" | "all";
 type ReviewKindFilter = ReviewKind | "all";
 type DecisionAction = "confirm" | "reject" | "ignore";
-interface ReviewsPayload { items: ReviewItem[]; }
+interface ReviewsPayload { items: ReviewQueueItem[]; }
 
 function statusLabel(status: ReviewStatus) {
   return {
@@ -280,7 +280,7 @@ export default function ReviewsPage() {
   const [selectedCandidates, setSelectedCandidates] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState<DecisionAction | "rerun" | null>(null);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
-  const reviews = useApi<ReviewsPayload>(`/api/reviews?status=${filter}&kind=${kindFilter}`);
+  const reviews = useApi<ReviewsPayload>(`/api/reviews?view=queue&status=${filter}&kind=${kindFilter}`);
   const items = reviews.data?.items ?? [];
   const active = items.find((item) => item.id === activeId) ?? items[0];
   const selectedBankId = active?.flowPair
@@ -414,7 +414,7 @@ export default function ReviewsPage() {
                 <div className={styles.reviewItemMeta}>
                   <span>{item.ordered.date}</span>
                   <strong>{formatMoney(
-                    item.flowPair?.amountMinor ?? item.ordered.platform.reduce((sum, row) => sum + row.amountMinor, 0),
+                    item.amountMinor,
                     item.ordered.currency,
                   )}</strong>
                 </div>
