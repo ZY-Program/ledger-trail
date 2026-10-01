@@ -5,6 +5,7 @@ import { chromium } from "@playwright/test";
 import JSZip from "jszip";
 import { startServer } from "./lib/server.mjs";
 import { extractRelease, inspectLog } from "./lib/extract.mjs";
+import { verifyReleaseScenarios } from "./lib/release-scenarios.mjs";
 
 const { cwd, sandbox, clean, members, digest } = await extractRelease();
 const directory = path.join(sandbox, "synthetic");
@@ -96,6 +97,7 @@ try {
   assert.equal((await json(await req("/api/statistics"))).ledger.expenseMinor, 1400);
   assert.deepEqual(faults, []);
   assert.ok(existsSync(database));
-  console.log(JSON.stringify({ verified: "extracted release", digest, members, pages: pages.length, restarts: 2, syntheticTransactions: 2, jsonVersion: archive.version, csvFiles: Object.keys(csv.files).length }));
+  const continuousWriteScenarios = await verifyReleaseScenarios({ cwd, sandbox });
+  console.log(JSON.stringify({ verified: "extracted release", digest, members, pages: pages.length, restarts: 2, syntheticTransactions: 2, continuousWriteScenarios, jsonVersion: archive.version, csvFiles: Object.keys(csv.files).length }));
 } catch (error) { inspectLog(log); throw error; }
 finally { try { await browser?.close(); } finally { await server?.stop(); clean(); } }
