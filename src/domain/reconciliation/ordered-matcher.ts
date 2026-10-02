@@ -1,4 +1,5 @@
 import type { FlowDirection, ReviewStatus, SourceKind, TransactionStatus } from "@/domain/ledger/contracts";
+import { addMinor } from "@/domain/ledger/money";
 import { bankCardPaymentEvidence, type BankCardReference, type BankInstitution } from "./payment-method";
 
 const BANK_SOURCES = new Set<SourceKind>([
@@ -274,7 +275,7 @@ function makeCharges(rows: PreparedPlatformRow[]): PlatformCharge[] {
     const existing = groups.get(key);
     if (existing) {
       existing.members.push(row);
-      existing.amountMinor += transaction.amountMinor;
+      existing.amountMinor = addMinor(existing.amountMinor, transaction.amountMinor);
     } else {
       groups.set(key, {
         key,
