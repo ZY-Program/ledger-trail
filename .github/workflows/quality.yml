@@ -20,18 +20,19 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: npm run package
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:release
+      - name: Verify this runtime and record each result
+        run: node scripts/ci/verify.mjs
       - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: verification-${{ matrix.os }}-node${{ matrix.node }}
+          path: dist/verification.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: billing-${{ matrix.os }}-node${{ matrix.node }}
           path: |
             dist/Billing.zip
             dist/Billing.zip.sha256
-          if-no-files-found: ignore
+          if-no-files-found: error
