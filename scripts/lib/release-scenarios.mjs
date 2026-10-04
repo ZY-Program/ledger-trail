@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { startServer } from "./server.mjs";
+
+const wechatHeader = "交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注";
+const bankHeader = "摘要,交易日期,交易金额,对方账号与户名,账户余额,交易地点/附言";
+const bankStatement = rows => [
+  "中国建设银行个人活期账户全部交易明细", "卡号/账号：1234", bankHeader, ...rows,
+].join("\r\n");
+const purchase = index => [
+  "支付宝交易记录明细", "支付宝账号：synthetic-release",
+  "交易时间,交易分类,收/支,金额,交易状态,交易订单号,收/付款方式",
+  `2026-02-03 10:20:0${index},消费,支出,${index}.00,支付成功,release-order-${index},建设银行储蓄卡(1234)`,
+].join("\r\n");
+const debit = (index, copies = 1) => bankStatement(Array.from({ length: copies }, (_, row) =>
+  `消费,20260203,-${index}.00,支付宝,${20 - index - row}.00,支付宝`));
+const withdrawal = (id, amount) => [
+  "微信支付账单明细", "微信昵称：[发布验收]", wechatHeader,
+  `2026-02-03 10:20:30,零钱提现,银行,提现到银行卡,不计收支,${amount},建设银行储蓄卡(1234),支付成功,${id},/,/`,
+].join("\r\n");
+const deposits = (...amounts) => bankStatement(amounts.map(amount =>
+  `提现,20260203,${amount},微信,300.00,提现`));
+
+function client(request) {
+  const json = async (route, init = {}, status = 200) => {
+    const response = await request(route, init);
+    const body = await response.json();
+    assert.equal(response.status, status, `${route}: ${JSON.stringify(body)}`);
+    return body;
+  };
+  const post = (route, body, status = 200) => json(route, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }, status);
+  return {
+    json, post,
+    reviews: async (kind, status = "all") => (await json(`/api/reviews?kind=${kind}&status=${status}`)).items,
+    import: async (...statements) => {
+      const form = new FormData();
+      statements.forEach((text, index) => form.append("files", new Blob([text], { type: "text/csv" }), `synthetic-${index}.csv`));
+      const preview = await json("/api/imports/preview", { method: "POST", body: form });
+      assert.equal(preview.canCommit, true, "synthetic statement can be committed");
+      return post("/api/imports/commit", { previewId: preview.previewId }, 201);
+    },
+    confirm: (group, candidateBankTransactionId) => post(`/api/reviews/${group.id}/decision`, {
+      action: "confirm", reviewKind: group.reviewKind,
+      ...(candidateBankTransactionId === undefined ? {} : { candidateBankTransactionId }),
+    }),
+  };
+}
+
+export const releaseScenarios = [
+  {
+    id: "R03",
+    async run(request) {
+      const api = client(request);
+      await api.import(purchase(1), debit(1));
+      const initial = await api.reviews("ordered");
+      assert.equal(initial.length, 1);
+      await api.confirm(initial[0]);
+      const [confirmed] = await api.reviews("ordered");
+      await api.import(purchase(2), debit(2));
+      for (let pass = 0; pass < 3; pass += 1) {
+        const groups = await api.reviews("ordered");
+        assert.equal(groups.length, 2, "new evidence has a separate ordered group");
+        assert.deepEqual(groups.find(group => group.id === confirmed.id), confirmed, "manual decision remains traceable");
+        const stats = await api.json("/api/statistics");
+        // Independent arithmetic from the two synthetic purchases of 1 and 2 yuan.
+        assert.equal(stats.ledger.transactionCount, 2);
+        assert.equal(stats.ledger.expenseMinor, 300);
+        assert.equal(stats.reconciliation.coverage, 1);
+        assert.equal(stats.reconciliation.coverageMatchedCount, 2);
+        assert.equal(stats.reconciliation.coverageEligibleCount, 2);
+        assert.deepEqual(await api.reviews("ordered", "pending"), []);
+        await api.post("/api/reconciliation/run", {});
+      }
+    },
+  },
+  {
+    id: "R03-ambiguous",
+    async run(request) {
+      const api = client(request);
+      await api.import(purchase(1), debit(1));
+      await api.confirm((await api.reviews("ordered"))[0]);
+      const [confirmed] = await api.reviews("ordered");
+      await api.import(purchase(2), debit(2, 2));
+      for (let pass = 0; pass < 2; pass += 1) {
+        const pending = await api.reviews("ordered", "pending");
+        assert.equal(pending.length, 1, "additional ambiguous evidence requires review");
+        assert.deepEqual(pending[0].ordered.platform.map(row => row.amountMinor), [200]);
+        assert.deepEqual(pending[0].ordered.bank.map(row => row.amountMinor), [200, 200]);
+        assert.ok(pending[0].ordered.allocations.every(allocation =>
+          allocation.platformTransactionId !== confirmed.ordered.platform[0].id &&
+          allocation.bankTransactionId !== confirmed.ordered.bank[0].id));
+        assert.deepEqual((await api.reviews("ordered")).find(group => group.id === confirmed.id), confirmed);
+        await api.post("/api/reconciliation/run", {});
+      }
+    },
+  },
+  {
+    id: "R04",
+    async run(request) {
+      const api = client(request);
+      const imported = await api.import(withdrawal("release-archive", "100.00"), deposits("100.00"));
+      const bankAccountId = imported.fileResults[1].accountId;
+      assert.ok(Number.isSafeInteger(bankAccountId));
+      await api.confirm((await api.reviews("flow_pair"))[0]);
+      const [confirmed] = await api.reviews("flow_pair");
+      for (const isArchived of [true, true, false]) {
+        await api.json("/api/accounts", {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: bankAccountId, isArchived }),
+        });
+        await api.post("/api/reconciliation/run", {});
+        const stats = await api.json("/api/statistics");
+        assert.equal(stats.ledger.expenseMinor, 0, "withdrawal remains an internal movement after archival");
+        assert.equal(stats.ledger.incomeMinor, 0);
+        assert.equal(stats.ledger.transactionCount, 1);
+        const transactions = await api.json("/api/transactions");
+        assert.equal(transactions.total, 1);
+        assert.equal(transactions.pairedCount, 1);
+        assert.equal(transactions.items[0].flowDisplay, "withdrawal");
+        assert.equal(transactions.items[0].bankCounterpart.flowDisplay, "withdrawal");
+        assert.deepEqual((await api.reviews("flow_pair")).find(group => group.id === confirmed.id), confirmed);
+      }
+    },
+  },
+  {
+    id: "R05",
+    async run(request) {
+      const api = client(request);
+      await api.import(withdrawal("release-original", "100.00"), deposits("99.90", "100.00"));
+      const [original] = await api.reviews("flow_pair", "pending");
+      assert.ok(original, "two candidate deposits require review");
+      const selected = original.flowPair.candidates.find(candidate => candidate.amountMinor === 9990);
+      assert.ok(selected, "the 99.90 yuan deposit is available for explicit selection");
+      await api.confirm(original, selected.id);
+      const confirmed = (await api.reviews("flow_pair")).find(group => group.id === original.id);
+      await api.import(withdrawal("release-later", "99.90"));
+      for (let pass = 0; pass < 3; pass += 1) {
+        const groups = await api.reviews("flow_pair");
+        assert.equal(groups.length, 2);
+        assert.deepEqual(groups.find(group => group.id === confirmed.id), confirmed, "the original claim remains unchanged");
+        const later = groups.find(group => group.id !== confirmed.id);
+        assert.equal(later.status, "pending");
+        assert.equal(later.flowPair.issueCode, "shared_candidate");
+        assert.deepEqual(later.ordered.allocations, []);
+        const conflict = await api.post(`/api/reviews/${later.id}/decision`, {
+          action: "confirm", reviewKind: "flow_pair", candidateBankTransactionId: selected.id,
+        }, 409);
+        assert.equal(conflict.error.code, "FLOW_PAIR_CANDIDATE_USED");
+        const after = await api.reviews("flow_pair");
+        assert.deepEqual(after, groups, "rejected reuse has no mutation");
+        assert.equal(after.filter(group => group.status === "confirmed").length, 1);
+        await api.post("/api/reconciliation/run", {});
+      }
+    },
+  },
+];
+
+export async function verifyReleaseScenarios({ cwd, sandbox }) {
+  const verified = [];
+  for (const scenario of releaseScenarios) {
+    const directory = path.join(sandbox, `synthetic-${scenario.id}`);
+    const server = await startServer({ cwd, directory, database: path.join(directory, "ledger.db"),
+      log: path.join(sandbox, `synthetic-${scenario.id}.log`), standalone: true });
+    try {
+      await scenario.run((route, init) => fetch(server.baseURL + route, init));
+      verified.push(scenario.id);
+    } catch (error) {
+      throw new Error(`Extracted release scenario ${scenario.id} failed`, { cause: error });
+    } finally { await server.stop(); }
+  }
+  return verified;
+}
