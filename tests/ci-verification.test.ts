@@ -95,15 +95,31 @@ it("records runner errors and missing delivery files as failures", async () => {
   });
 });
 
-it("stops the real command's descendant processes before reporting an interruption", async () => {
+it("stops the real command's active descendants before reporting an interruption even after delayed cancellation", async () => {
   const { executeStep } = await loadRunner();
   await fixture(async directory => {
     const ready = path.join(directory, "ready");
-    const unexpectedWrite = path.join(directory, "unexpected-write");
+    const writes = path.join(directory, "writes");
     const worker = path.join(directory, "worker.cjs");
     const parent = path.join(directory, "parent.cjs");
-    writeFileSync(worker, `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(ready)}, 'ready'); setTimeout(() => fs.writeFileSync(${JSON.stringify(unexpectedWrite)}, 'continued'), 1000);`);
-    writeFileSync(parent, `require('node:child_process').spawn(process.execPath, [${JSON.stringify(worker)}], { stdio: 'inherit' }); setInterval(() => {}, 1000);`);
+    writeFileSync(worker, `
+      const fs = require('node:fs');
+      const writes = ${JSON.stringify(writes)};
+      const ready = ${JSON.stringify(ready)};
+      fs.appendFileSync(writes, '.');
+      fs.writeFileSync(ready, 'ready');
+      const timer = setInterval(() => {
+        if (!fs.existsSync(ready)) return clearInterval(timer);
+        fs.appendFileSync(writes, '.');
+      }, 20);
+      setTimeout(() => clearInterval(timer), 30_000).unref();
+    `);
+    // Keep fixture cleanup independent of the executor even when a regression
+    // leaves the synthetic descendants alive and holding their working directory.
+    writeFileSync(parent, `
+      process.chdir(require('node:os').tmpdir());
+      require('node:child_process').spawn(process.execPath, [${JSON.stringify(worker)}], { stdio: 'inherit' });
+    `);
     const command = path.join(directory, process.platform === "win32" ? "npm.cmd" : "npm");
     writeFileSync(command, process.platform === "win32" ? `@echo off\r\n"${process.execPath}" "${parent}"\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${parent}"\n`);
     if (process.platform !== "win32") chmodSync(command, 0o755);
@@ -111,15 +127,36 @@ it("stops the real command's descendant processes before reporting an interrupti
     const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "path"));
     environment.PATH = directory + path.delimiter + process.env.PATH;
     const execution = executeStep({ command: "npm", args: ["ci"] }, directory, environment, { signal: controller.signal });
+    let outcome: unknown;
     try {
-      for (let attempt = 0; attempt < 200 && !existsSync(ready); attempt++) await delay(10);
+      const deadline = Date.now() + 10_000;
+      while (!existsSync(ready) && Date.now() < deadline) await delay(10);
       expect(existsSync(ready)).toBe(true);
-    } finally { controller.abort(); }
-    expect(await execution).toEqual({ exitCode: null, signal: "SIGTERM" });
+      const started = readFileSync(writes).length;
+      // A busy test runner may observe readiness after earlier writes. Only writes
+      // after the awaited stop returns violate the cancellation contract.
+      await delay(1250);
+      expect(readFileSync(writes).length).toBeGreaterThan(started);
+    } finally {
+      // Windows runners can provide a PATH without System32. The controller
+      // must still stop the tree, independent of command lookup on PATH.
+      const previousPath = process.env.PATH;
+      try {
+        if (process.platform === "win32") process.env.PATH = directory;
+        controller.abort();
+      } finally {
+        if (previousPath === undefined) delete process.env.PATH;
+        else process.env.PATH = previousPath;
+      }
+      outcome = await execution;
+    }
+    expect(outcome).toEqual({ exitCode: null, signal: "SIGTERM" });
+    const stopped = readFileSync(writes, "utf8");
+    expect(stopped.length).toBeGreaterThanOrEqual(2);
     await delay(1200);
-    expect(existsSync(unexpectedWrite)).toBe(false);
+    expect(readFileSync(writes, "utf8")).toBe(stopped);
   });
-});
+}, 15_000);
 
 it("keeps CI evidence for failed jobs and uploads a release only after successful verification", () => {
   const workflow = readFileSync(".github/workflows/quality.yml", "utf8");
