@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -26,6 +26,10 @@ export function executeStep(step, cwd, environment, { signal } = {}) {
   if (signal?.aborted) return Promise.resolve({ exitCode: null, signal: "SIGTERM" });
   return new Promise((resolve, reject) => {
     const windows = process.platform === "win32";
+    // Check the system tool before starting commands that might need cancellation.
+    // A minimal runner PATH may not include System32.
+    const taskkill = windows ? path.join(process.env.SystemRoot ?? process.env.windir, "System32", "taskkill.exe") : null;
+    if (taskkill) accessSync(taskkill);
     // CI commands and arguments come exclusively from the fixed table above.
     const command = windows ? [`${step.command}.cmd`, ...step.args].join(" ") : step.command;
     const child = spawn(command, windows ? [] : step.args, {
@@ -39,10 +43,10 @@ export function executeStep(step, cwd, environment, { signal } = {}) {
       if (!child.pid) return;
       if (windows) {
         stopping = new Promise((done, fail) => {
-          const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+          const killer = spawn(taskkill, ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
           killer.once("error", fail);
           killer.once("close", code => {
-            if (code !== 0 && child.exitCode === null && child.signalCode === null) fail(new Error(`Unable to stop command tree (taskkill ${code})`));
+            if (code !== 0) fail(new Error(`Unable to confirm command tree stopped (taskkill ${code})`));
             else done();
           });
         });
@@ -50,8 +54,8 @@ export function executeStep(step, cwd, environment, { signal } = {}) {
         try { process.kill(-child.pid, "SIGKILL"); }
         catch (error) { if (error.code !== "ESRCH") stopping = Promise.reject(error); }
       }
-      // Attach a rejection handler immediately, including when a child exits before cleanup finishes.
-      stopping?.catch(() => {});
+      // A failed stop must be visible even if the command itself never closes.
+      stopping?.catch(error => { dispose(); reject(error); });
     };
     const interrupt = () => stop("SIGINT");
     const terminate = () => stop("SIGTERM");
