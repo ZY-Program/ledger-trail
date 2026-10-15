@@ -124,7 +124,7 @@ it("R02: retains an invalidated manual review without stale candidates when evid
 
   await importStatements(deposits("200.00"));
   const [refreshed] = listReviews("pending", "flow_pair");
-  expect(refreshed).toMatchObject({ id: original.id, flowPair: { issueCode: "source_changed", candidates: [{ amountMinor: 20_000 }] } });
+  expect(refreshed).toMatchObject({ id: original.id, flowPair: { issueCode: "source_changed", issueMessage: "来源流水已更新，请重新复核。", candidates: [{ amountMinor: 20_000 }] } });
   decideReviewGroup(refreshed.id, "confirm", { candidateBankTransactionId: refreshed.flowPair!.candidates[0].id });
   expect(getStatistics().ledger).toMatchObject({ expenseMinor: 0, incomeMinor: 10_000 });
 });

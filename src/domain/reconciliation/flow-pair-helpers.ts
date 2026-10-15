@@ -101,7 +101,7 @@ export function finalizePairDrafts(
         groupKey: key,
         status: "pending",
         issueCode: "shared_candidate",
-        issueMessage: "????????????????????????????????",
+        issueMessage: "多笔平台流水关联同一银行候选，请人工核实。",
       };
     }
     return { ...base, groupKey: key, status: "auto_confirmed", selectedBankId: bankId };

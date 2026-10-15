@@ -32,7 +32,18 @@ it.each([
   const [draft] = match({ accounts, rows });
   expect(draft).toMatchObject({ flowKind: kind, issueCode: "ambiguous_candidates", status: "pending" });
   expect(draft.candidates.map(row => row.id)).toEqual([101, 102]);
+  expect(draft.issueMessage).toMatch(/2 条.*选择/);
+  if (kind === "withdrawal") expect(draft.issueMessage).toContain("0.1%");
   expect(readableIssue(draft.issueMessage, draft.issueCode)).toContain("选择");
+});
+
+it("U01 writes a readable explanation for competing withdrawals", () => {
+  const drafts = matchPlatformBankFlows({ accounts, rows: [withdrawal(), withdrawal({ id: 2 }), withdrawalBank()] });
+  expect(drafts).toHaveLength(2);
+  for (const draft of drafts) {
+    expect(draft.issueCode).toBe("shared_candidate");
+    expect(draft.issueMessage).toContain("同一银行候选");
+  }
 });
 
 it("U01 replaces legacy candidate placeholders but preserves readable counts, rates and questions", () => {

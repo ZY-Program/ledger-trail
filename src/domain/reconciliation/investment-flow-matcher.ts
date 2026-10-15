@@ -46,7 +46,7 @@ export function matchInvestmentFlows(input: FlowPairMatchInput): FlowPairDraft[]
   return finalizePairDrafts(
     bases,
     (base) => "investment-pair:" + base.flowKind + ":" + base.platform.id,
-    (base) => "?? " + base.candidates.length + " ????????????????????????????",
+    (base) => `有 ${base.candidates.length} 条银行流水符合理财交易，请选择实际对应的一条。`,
     input.confirmedAllocations,
   );
 }

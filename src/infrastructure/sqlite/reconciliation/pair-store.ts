@@ -97,7 +97,7 @@ export function persistPairReviewDrafts(
       draft.status = "pending";
       draft.selectedBankId = undefined;
       draft.issueCode = "source_changed";
-      draft.issueMessage = "??????????????";
+      draft.issueMessage = "来源流水已更新，请重新复核。";
     }
     if (existing?.decisionSource === "user") {
       if (existing.status === "confirmed") {
