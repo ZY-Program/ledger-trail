@@ -41,7 +41,10 @@ it("keeps tests and tooling versionable and prevents old flow field names", () =
   const ignore = readFileSync(".gitignore", "utf8");
   for (const token of ["test.ts", "tests/", "scripts/", "vitest.config", "playwright.config"]) expect(ignore).not.toContain(token);
   const forbidden = ["source_type", "flow_category", "flowCategory", "FlowCategory", "flow-category"];
-  const violations = files(root).flatMap(file => forbidden.filter(token => readFileSync(file, "utf8").includes(token)).map(token => `${file}: ${token}`));
+  const violations = files(root).flatMap(file => {
+    const source = readFileSync(file, "utf8");
+    return forbidden.filter(token => source.includes(token)).map(token => `${file}: ${token}`);
+  });
   expect(violations).toEqual([]);
 });
 
