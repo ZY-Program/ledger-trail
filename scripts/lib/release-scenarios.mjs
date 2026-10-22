@@ -50,6 +50,41 @@ function client(request) {
 
 export const releaseScenarios = [
   {
+    id: "U01",
+    async run(request) {
+      const api = client(request);
+      const platform = [
+        "微信支付账单明细", "微信昵称：[发布验收]", wechatHeader,
+        "2026-02-03 10:20:30,零钱提现,银行,提现到银行卡,不计收支,100.00,建设银行储蓄卡(1234),支付成功,release-out,/,/",
+        "2026-02-03 10:21:30,零钱充值,银行,充值,不计收支,12.00,建设银行储蓄卡(1234),支付成功,release-in,/,/",
+        "2026-02-03 10:22:30,转入零钱通-来自银行卡,银行,零钱通,不计收支,34.00,建设银行储蓄卡(1234),支付成功,release-save,/,/",
+      ].join("\r\n");
+      await api.import(platform, bankStatement([
+        "提现,20260203,99.90,微信,300.00,提现", "提现,20260203,100.00,微信,400.00,提现",
+        "充值,20260203,-12.00,微信,388.00,充值", "充值,20260203,-12.00,微信支付,376.00,第二次充值",
+        "消费,20260203,-34.00,微信,342.00,零钱通", "消费,20260203,-34.00,微信支付,308.00,零钱通第二次转入",
+      ]));
+      const queue = await api.json("/api/reviews?view=queue&status=pending&kind=all");
+      const pairs = queue.items.filter(item => item.flowPair);
+      assert.deepEqual(pairs.map(item => item.flowPair.flowKind).sort(), ["investment_in", "recharge", "withdrawal"]);
+      for (const [kind, cents] of [["withdrawal", 10000], ["recharge", 1200], ["investment_in", 3400]]) {
+        const item = pairs.find(row => row.flowPair.flowKind === kind);
+        assert.equal(item.amountMinor, cents);
+        assert.equal(item.flowPair.candidates.length, 2);
+        assert.equal(item.flowPair.issueCode, "ambiguous_candidates");
+        assert.match(item.flowPair.issueMessage, /2 条.*选择/);
+      }
+    },
+    async checkPage(page) {
+      const list = page.getByRole("complementary", { name: "复核记录列表" });
+      for (const [amount, message] of [["100.00", "银行到账"], ["12.00", "银行扣款"], ["34.00", "银行流水"]]) {
+        await list.getByRole("button").filter({ hasText: amount }).click({ timeout: 10000 });
+        await page.getByText(new RegExp("2 条" + message + ".*选择")).first().waitFor({ timeout: 10000 });
+        assert.doesNotMatch(await page.locator("body").innerText(), /[?？]{2}/);
+      }
+    },
+  },
+  {
     id: "R03",
     async run(request) {
       const api = client(request);
@@ -157,7 +192,7 @@ export const releaseScenarios = [
   },
 ];
 
-export async function verifyReleaseScenarios({ cwd, sandbox }) {
+export async function verifyReleaseScenarios({ cwd, sandbox, browser }) {
   const verified = [];
   for (const scenario of releaseScenarios) {
     const directory = path.join(sandbox, `synthetic-${scenario.id}`);
@@ -165,6 +200,13 @@ export async function verifyReleaseScenarios({ cwd, sandbox }) {
       log: path.join(sandbox, `synthetic-${scenario.id}.log`), standalone: true });
     try {
       await scenario.run((route, init) => fetch(server.baseURL + route, init));
+      if (scenario.checkPage) {
+        const page = await browser.newPage({ baseURL: server.baseURL });
+        try {
+          await page.goto("/reviews");
+          await scenario.checkPage(page);
+        } finally { await page.close(); }
+      }
       verified.push(scenario.id);
     } catch (error) {
       throw new Error(`Extracted release scenario ${scenario.id} failed`, { cause: error });

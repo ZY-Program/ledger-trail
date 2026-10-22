@@ -97,7 +97,7 @@ try {
   assert.equal((await json(await req("/api/statistics"))).ledger.expenseMinor, 1400);
   assert.deepEqual(faults, []);
   assert.ok(existsSync(database));
-  const continuousWriteScenarios = await verifyReleaseScenarios({ cwd, sandbox });
+  const continuousWriteScenarios = await verifyReleaseScenarios({ cwd, sandbox, browser });
   console.log(JSON.stringify({ verified: "extracted release", digest, members, pages: pages.length, restarts: 2, syntheticTransactions: 2, continuousWriteScenarios, jsonVersion: archive.version, csvFiles: Object.keys(csv.files).length }));
 } catch (error) { inspectLog(log); throw error; }
 finally { try { await browser?.close(); } finally { await server?.stop(); clean(); } }

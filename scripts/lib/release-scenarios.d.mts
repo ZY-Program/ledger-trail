@@ -4,4 +4,4 @@ export interface ReleaseScenario {
 }
 
 export const releaseScenarios: ReleaseScenario[];
-export function verifyReleaseScenarios(options: { cwd: string; sandbox: string }): Promise<string[]>;
+export function verifyReleaseScenarios(options: { cwd: string; sandbox: string; browser: import("@playwright/test").Browser }): Promise<string[]>;
