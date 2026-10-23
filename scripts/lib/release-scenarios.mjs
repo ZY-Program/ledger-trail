@@ -50,6 +50,34 @@ function client(request) {
 
 export const releaseScenarios = [
   {
+    id: "D01",
+    async run(request) {
+      const { default: ExcelJS } = await import("exceljs");
+      const workbook = new ExcelJS.Workbook();
+      workbook.addWorksheet("合成信用卡账单").addRows([
+        ["明细查询文件下载"], ["卡号：4000000000004412"],
+        ["交易日期", "记账日期", "摘要", "交易场所", "记账币种", "交易币种", "记账金额(收入)",
+          "记账金额(支出)", "交易金额(收入)", "交易金额(支出)", "对方户名"],
+        ["20240203", "20240204", "消费", "合成场所", "美元", "人民币", "-",
+          { formula: "10+1.2", result: 11.2 }, "-", "78.34", "合成商户"],
+      ]);
+      workbook.addWorksheet("忽略的工作表").addRow(["非账单"]);
+      const form = new FormData();
+      form.append("files", new Blob([await workbook.xlsx.writeBuffer()], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }), "synthetic-visa.xlsx");
+      const api = client(request);
+      const preview = await api.json("/api/imports/preview", { method: "POST", body: form });
+      assert.equal(preview.canCommit, true);
+      assert.equal(preview.files[0].source, "icbc_credit_visa");
+      assert.equal(preview.files[0].sample[0].amountMinor, 1120);
+      await api.post("/api/imports/commit", { previewId: preview.previewId }, 201);
+      const { ledger } = await api.json("/api/statistics?currency=USD");
+      assert.equal(ledger.expenseMinor, 1120);
+      assert.equal(ledger.transactionCount, 1);
+    },
+  },
+  {
     id: "U01",
     async run(request) {
       const api = client(request);

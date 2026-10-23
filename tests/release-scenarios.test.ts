@@ -31,7 +31,7 @@ async function request(route: string, init?: RequestInit): Promise<Response> {
 }
 
 it("V02 keeps every continuous-write scenario registered", () => {
-  expect(releaseScenarios.map(scenario => scenario.id)).toEqual(["U01", "R03", "R03-ambiguous", "R04", "R05"]);
+  expect(releaseScenarios.map(scenario => scenario.id)).toEqual(["D01", "U01", "R03", "R03-ambiguous", "R04", "R05"]);
 });
 
 it.each(releaseScenarios)("V02 validates extracted-release scenario $id through application routes", async scenario => {

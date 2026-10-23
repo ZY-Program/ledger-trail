@@ -10,6 +10,8 @@
 
 ## 回归入口
 
+升级后第一次生产构建在 `unzipper` 的可选 S3 入口失败。服务端通过 `serverExternalPackages` 加载 ExcelJS，由 Node 在使用时解析这个库。发布包包含工作簿读取依赖，账单导入不调用 S3。运行 `npm run test:release` 会在解压后的服务上传合成 XLSX，验证预览、提交及美元统计，防止只在源码环境能用。
+
 账单导入通过 `workbook.xlsx.load` 在内存中读取文件。这条路径使用 JSZip，单靠导入成功无法验证上述两个覆盖。[兼容性测试](../tests/dependency-maintenance.test.ts) 额外生成带数据条的合成工作簿，触发 `uuid.v4`，再经 ExcelJS 的流式读取器调用 `unzipper`，核对列名和数值。
 
 ```sh
