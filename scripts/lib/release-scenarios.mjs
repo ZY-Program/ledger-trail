@@ -50,6 +50,25 @@ function client(request) {
 
 export const releaseScenarios = [
   {
+    id: "M02",
+    async run(request) {
+      const api = client(request);
+      const expense = (id, amount) => [
+        "微信支付账单明细", "微信昵称：[发布验收]", wechatHeader,
+        `2026-02-03 10:20:30,商户消费,合成商户,合成商品,支出,${amount},零钱,支付成功,${id},/,/`,
+      ].join("\r\n");
+      await api.import(expense("large-first", "45035996273704.96"));
+      assert.equal((await api.json("/api/statistics")).ledger.expenseMinor, 4503599627370496);
+      await api.import(expense("large-second", "45035996273704.97"));
+      // 4,503,599,627,370,496 + 4,503,599,627,370,497 = 9,007,199,254,740,993 cents.
+      const overflow = await api.json("/api/statistics", {}, 422);
+      assert.equal(overflow.error.code, "MONEY_OUT_OF_RANGE");
+      const rows = await api.json("/api/transactions");
+      assert.deepEqual(rows.items.map(row => row.amountMinor).sort((a, b) => a - b),
+        [4503599627370496, 4503599627370497]);
+    },
+  },
+  {
     id: "D01",
     async run(request) {
       const { default: ExcelJS } = await import("exceljs");
