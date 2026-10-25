@@ -1,4 +1,4 @@
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { openSync, closeSync } from "node:fs";
 import net from "node:net";
@@ -13,10 +13,15 @@ export async function freePort() {
   return port;
 }
 
+/** The framework that produced the legacy build must also serve it. */
+export function serverEntry(cwd, standalone) {
+  return path.resolve(cwd, standalone ? "start.mjs" : "node_modules/next/dist/bin/next");
+}
+
 export async function startServer({ cwd, database, directory, log, standalone = false, environment = {} }) {
   const port = await freePort();
   const out = openSync(log, "a");
-  const entry = standalone ? "start.mjs" : fileURLToPath(new URL("../../node_modules/next/dist/bin/next", import.meta.url));
+  const entry = serverEntry(cwd, standalone);
   const child = spawn(process.execPath, standalone ? [entry] : [entry, "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     cwd, stdio: ["ignore", out, out],
     env: { ...process.env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOSTNAME: "127.0.0.1",
