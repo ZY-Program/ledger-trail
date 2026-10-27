@@ -34,9 +34,10 @@
 1. 需求有 ID、外部结果与反例；2. 从可运行的 `mvp` 开始逐项验证；3. 四个边界与明确状态所有者；4. 模块说明与命名规范就近维护。
 5. 普通提交只承载一个意图，合并节点只集成，回退见运行指南；6. 领域、存储、接口、浏览器与 CI 分层；7. 合成预期与历史差分互补，保留反例。
 8. 回执、原件发布与重置分别有中断策略；9. 实际验收从 ZIP 解压，历史库只读建副本；10. 生产和独立审查发现的问题以测试与修复提交闭环。
+
 ## v1.0.0 后的验收增量
 
-以下结果以独立合成输入为准。旧版的错误输出用于复现，不作为新版本期望。
+以下结果以独立合成输入为准。旧版的错误输出用于复现，不作为新版本期望。运行 `npm run test:domain` 验证纯匹配与金额投影，`npm run test:integration` 覆盖应用、存储及下列连续写入场景，`npm test` 另含架构、工具与展示检查。
 
 | ID | 必须满足的结果 | v1.0.0 反例或验证缺口 |
 | --- | --- | --- |
@@ -57,6 +58,8 @@
 | R04 / R05 / R02 | `tests/pair-ownership.test.ts`、`tests/reconciliation/confirmed-pair-allocation.test.ts`，归档、独占、释放和无候选的来源变化 |
 | U01 | `tests/review-issue.test.ts`，使用真实匹配器生成混有数量与费率的旧提示 |
 | Q02 | `tests/review-queue.test.ts`，独立金额、最大安全分、非法金额和默认接口兼容 |
-| M02 | `tests/statistics-money*.test.ts`、`tests/import-money.test.ts`、`tests/money.test.ts`，安全聚合、422 和精确显示 |
+| M02 | `tests/statistics-money*.test.ts`、`tests/import-money.test.ts`、`tests/money.test.ts`，安全聚合、422 和精确显示。`tests/ordered-money.test.ts` 与 `tests/reconciliation/ordered-money.test.ts` 覆盖同时扣款、失败回滚和边界恢复 |
+| D01 | `tests/dependency-maintenance.test.ts`、`scripts/lib/release-scenarios.mjs`，条件格式、流式读取及制品双表 XLSX 导入，首表为 1120 美分 |
+| C01 | `tests/compatibility-launch.test.ts`，旧版构建必须使用自己的框架，避免新版查找不存在的清单 |
 | V02 | `tests/release-scenarios.test.ts`、`scripts/lib/release-scenarios.mjs`，实际解压包的连续写入 |
 | V03 | `tests/ci-verification.test.ts`，失败制品、未执行状态、信号与后代进程清理 |

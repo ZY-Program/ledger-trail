@@ -16,8 +16,8 @@
     "test:release": "node scripts/verify-release.mjs",
     "test:compat": "node scripts/compatibility.mjs",
     "test:e2e": "node scripts/verify-release.mjs",
-    "test:domain": "vitest run tests/reconciliation tests/read-projections.test.ts",
-    "test:integration": "vitest run tests/import-workflow.test.ts tests/import-evidence.test.ts tests/statistics.test.ts tests/reviews.test.ts tests/reset.test.ts tests/accounts.test.ts tests/migrations.test.ts tests/remapping.test.ts",
+    "test:domain": "vitest run tests/reconciliation tests/read-projections.test.ts tests/statistics-money-projection.test.ts tests/money.test.ts",
+    "test:integration": "vitest run tests/import-workflow.test.ts tests/import-evidence.test.ts tests/statistics.test.ts tests/reviews.test.ts tests/reset.test.ts tests/accounts.test.ts tests/migrations.test.ts tests/remapping.test.ts tests/ordered-evidence.test.ts tests/pair-ownership.test.ts tests/review-queue.test.ts tests/import-money.test.ts tests/statistics-money.test.ts tests/ordered-money.test.ts tests/release-scenarios.test.ts",
     "verify:ci": "node scripts/ci/verify.mjs",
     "verify": "npm run typecheck && npm test && npm run build && npm run package && npm run test:release"
   },
