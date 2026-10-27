@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { updateAccount } from "@/application/accounts/accounts";
 import { commitImport, previewImport } from "@/application/imports/import";
 import { runReconciliation } from "@/application/reconciliation/run";
 import { decideReviewGroup, listReviews } from "@/application/reviews/decide";
@@ -175,4 +176,24 @@ describe("R03 ordered evidence after a manual decision", () => {
     expect(listReviews("pending", "ordered")).toEqual(pending);
     expect(listReviews("all", "ordered").find((review) => review.id === secondId)).toEqual(second);
   });
+});
+
+it("R04 preserves the confirmed purchase and later automatic group when its bank is archived", async () => {
+  const { databasePath, importPair } = setup();
+  const first = await importPair(1);
+  const id = first.files[1].accountId!;
+  const [initial] = listReviews("all", "ordered");
+  decideReviewGroup(initial.id, "confirm", { databasePath });
+  await importPair(2);
+  for (const isArchived of [true, true, false]) {
+    updateAccount({ id, isArchived });
+    runReconciliation();
+    const groups = listReviews("all", "ordered");
+    expect(groups.map(group => group.status).sort()).toEqual(["auto_confirmed", "confirmed"]);
+    expect(groups.find(group => group.id === initial.id)?.status).toBe("confirmed");
+    expect(getStatistics()).toMatchObject({
+      ledger: { transactionCount: 2, expenseMinor: 300 },
+      reconciliation: { coverage: 1, coverageEligibleCount: 2, coverageMatchedCount: 2 },
+    });
+  }
 });

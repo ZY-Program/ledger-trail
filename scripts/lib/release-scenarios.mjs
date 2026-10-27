@@ -179,6 +179,32 @@ export const releaseScenarios = [
     },
   },
   {
+    id: "R04-ordered",
+    async run(request) {
+      const api = client(request);
+      const imported = await api.import(purchase(1), debit(1));
+      const id = imported.fileResults[1].accountId;
+      const [matched] = await api.reviews("ordered");
+      assert.equal(matched.status, "auto_confirmed");
+      assert.equal(matched.ordered.allocations.length, 1);
+      for (const isArchived of [true, true, false]) {
+        await api.json("/api/accounts", {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, isArchived }),
+        });
+        await api.post("/api/reconciliation/run", {});
+        const stats = await api.json("/api/statistics");
+        assert.equal(stats.ledger.expenseMinor, 100, "the bank debit is evidence for the same purchase");
+        assert.equal(stats.ledger.transactionCount, 1);
+        assert.equal(stats.reconciliation.coverage, 1);
+        const groups = await api.reviews("ordered");
+        assert.equal(groups.length, 1);
+        assert.equal(groups[0].status, "auto_confirmed");
+        assert.deepEqual(groups[0].ordered.allocations, matched.ordered.allocations);
+      }
+    },
+  },
+  {
     id: "R04",
     async run(request) {
       const api = client(request);

@@ -53,7 +53,8 @@ export function loadOrderedMatchInput(sqlite: DatabaseSync): {
     )
     .all() as unknown as OrderedMatchTransaction[];
   const accounts = sqlite
-    .prepare("SELECT id, source, account_hint AS accountHint FROM accounts WHERE is_archived = 0")
+    // Historical card evidence survives archival. New import mappings are checked at commit.
+    .prepare("SELECT id, source, account_hint AS accountHint FROM accounts")
     .all() as unknown as OrderedMatchAccount[];
   const importFiles = sqlite
     .prepare(
