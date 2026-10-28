@@ -52,6 +52,37 @@ git diff mvp..agent/statement-formats --stat
 
 这些提交分别修复浏览器同源、账户重映射、金额和复核提示，然后加入独立打包、双副本差分和 CI。请把普通提交作为回退单元；合并节点只解释集成拓扑。
 
+## v1.0.0 之后如何并行修正账本
+
+从 `d402e08` 的验收反例出发，金额、提示、顺序证据、对端归属和 CI 记录可以并行。制品连续写入测试需要真实的补导、归档和占用行为，因此从已集成三项对账修复的 `d59b2d6` 分出。后面又从 `3eae904` 并行开展同时扣款和依赖升级。查看具体修改时，沿第二父提交回到对应工作分支。
+
+| 需求与职责 | 工作分支 | 分出点 | 普通提交，按先后排序 | 合并 |
+| --- | --- | --- | --- | --- |
+| M02 分值聚合与展示 | `codex/money-precision` | `d402e08` | `d06ff4e` | `7397341` |
+| U01 历史复核提示 | `codex/review-copy` | `d402e08` | `2bcd61c` | `729eee8` |
+| R03 同日补导 | `codex/ordered-evidence` | `d402e08` | `cfd03f4` | `07a60c1` |
+| R04 归档、R05 占用、R02 失效 | `codex/pair-ownership` | `d402e08` | `5b70a40`、`705471f`、`771fc7c` | `d59b2d6` |
+| V03 分环境验收记录 | `codex/verification-records` | `d402e08` | `e274db4` | `57efd4a` |
+| V02 制品连续写入 | `codex/release-scenarios` | `d59b2d6` | `430171b` | `3eae904` |
+| M02 同时扣款 | `codex/ordered-money` | `3eae904` | `8f6f3e3` | `feaedfc` |
+| V03 取消后停止写入 | `codex/ci-cancellation-stability` | `feaedfc` | `26071ab` | `179d601` |
+| D01 依赖与工作簿 | `codex/dependency-maintenance` | `3eae904` | `82eea31` | `f39e6c1` |
+
+其中 `d59b2d6` 只手工整合了对账 README 的两段说明。主线单独实现 Q02 复核金额投影（`ceffa0a`）。可从 `Agent-Session` 查看有会话记录的协作提交，从 `Reviewed-by-session` 查看复审来源。部分早期提交只保留工作分支和变更说明。
+
+```sh
+git log --graph --decorate --oneline v1.0.0..main
+git log --reverse --no-merges --oneline d59b2d6^1..d59b2d6^2
+git show --remerge-diff d59b2d6
+git log --format="%h %s%n%(trailers:key=Agent-Session,key=Reviewed-by-session)" --no-merges
+```
+
+### 分支切分与测试依赖
+
+逐提交复验发现，连续写入分支在需求提交上运行时有四项失败，合并后才通过。把相同测试放在它依赖的实现之后，`430171b` 自身通过 207 项。重新检出 `3eae904` 和 `bebe39c` 时，首轮分别通过 217/219、218/219，复跑均通过 219/219。取消测试把请求取消前的写入误判为残留副作用的反例见 [V03](../scripts/ci/README.md)，架构检查重复读取文件导致的超时由 `4db7f1e` 修正。这些复跑只验证对应切片。
+
+后续主线先修复新复核组的可读提示（`0f1fa5f`），再以独立提交验证浏览器复核（`7f38a0e`）、独立包工作簿导入（`1592584`）、跨批次金额越界（`202143f`）和旧版构建启动（`f3c81d7`）。复审又发现银行卡归档后自动顺序消费可能重复记账，`67636b5` 一并补齐应用回归和真实制品反例。每个发现都有可独立回退的提交。
+
 ## 复验某一切片
 
 ```sh
