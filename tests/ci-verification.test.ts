@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -34,6 +34,100 @@ it("records an independently known release digest only after all seven CI checks
     expect(report.runtime).toEqual({ os: process.platform, architecture: process.arch, node: process.version });
     expect(report.ci).toEqual({ runId: "123", attempt: "2", job: null, workflow: null, url: null });
     expect(JSON.parse(readFileSync(output, "utf8"))).toEqual(report);
+  });
+});
+
+it("retries a locked Windows report after packaging without deleting the previous record or rerunning a command", async () => {
+  const { runVerification } = await loadRunner();
+  await fixture(async directory => {
+    const output = path.join(directory, "verification.json");
+    const artifact = path.join(directory, "Billing.zip");
+    writeFileSync(artifact, "synthetic package");
+    const commands: string[] = [];
+    const waits: number[] = [];
+    let previous = "";
+    const faults = ["EPERM", "EBUSY", "EACCES"];
+    const result = await runVerification({
+      output, artifact, commit: "after-package", environment: {},
+      execute: async ({ id }: { id: string }) => {
+        commands.push(id);
+        if (id === "package") previous = readFileSync(output, "utf8");
+        return { exitCode: 0 };
+      },
+      publication: {
+        platform: "win32",
+        rename: (from: string, to: string) => {
+          if (previous && commands.at(-1) === "package" && faults.length) {
+            expect(readFileSync(to, "utf8")).toBe(previous);
+            const next = JSON.parse(readFileSync(from, "utf8"));
+            expect(next.steps[4]).toMatchObject({ id: "package", status: "passed" });
+            throw Object.assign(new Error("report in use"), { code: faults.shift() });
+          }
+          renameSync(from, to);
+        },
+        wait: async (ms: number) => { waits.push(ms); expect(readFileSync(output, "utf8")).toBe(previous); },
+      },
+    });
+    expect(waits).toEqual([50, 100, 200]);
+    expect(commands).toEqual(["install", "typecheck", "tests", "build", "package", "chromium", "release"]);
+    expect(result.status).toBe("passed");
+    expect(JSON.parse(readFileSync(output, "utf8"))).toEqual(result);
+    expect(existsSync(output + ".tmp")).toBe(false);
+  });
+});
+
+it.each([
+  ["win32", "EPERM", 6],
+  ["win32", "ENOSPC", 1],
+  ["linux", "EACCES", 1],
+] as const)("fails closed when publishing the report on %s with %s", async (platform, code, attempts) => {
+  const { runVerification } = await loadRunner();
+  await fixture(async directory => {
+    const output = path.join(directory, "verification.json");
+    const previous = '{"commit":"earlier","status":"running"}\n';
+    writeFileSync(output, previous);
+    const waits: number[] = [];
+    let renames = 0;
+    let commands = 0;
+    const fault = Object.assign(new Error("cannot replace verification report"), { code });
+    await expect(runVerification({
+      output, commit: "blocked", environment: {},
+      execute: async () => { commands++; return { exitCode: 0 }; },
+      publication: {
+        platform,
+        rename: () => { renames++; throw fault; },
+        wait: async (ms: number) => { waits.push(ms); },
+      },
+    })).rejects.toBe(fault);
+    expect(renames).toBe(attempts);
+    expect(waits).toEqual(attempts === 1 ? [] : [50, 100, 200, 400, 800]);
+    expect(commands).toBe(0);
+    expect(readFileSync(output, "utf8")).toBe(previous);
+  });
+});
+
+it("rejects the release when its final passed report cannot replace the running record", async () => {
+  const { runVerification } = await loadRunner();
+  await fixture(async directory => {
+    const output = path.join(directory, "verification.json");
+    const artifact = path.join(directory, "Billing.zip");
+    writeFileSync(artifact, "verified bytes");
+    const fault = Object.assign(new Error("final report locked"), { code: "EBUSY" });
+    let attempts = 0;
+    await expect(runVerification({
+      output, artifact, commit: "final-report", environment: {},
+      execute: async () => ({ exitCode: 0 }),
+      publication: {
+        platform: "win32",
+        rename: (from: string, to: string) => {
+          if (JSON.parse(readFileSync(from, "utf8")).status === "passed") { attempts++; throw fault; }
+          renameSync(from, to);
+        },
+        wait: async () => {},
+      },
+    })).rejects.toBe(fault);
+    expect(attempts).toBe(6);
+    expect(JSON.parse(readFileSync(output, "utf8"))).toMatchObject({ commit: "final-report", status: "running", artifact: null });
   });
 });
 
