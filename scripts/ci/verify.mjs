@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { accessSync, appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -15,11 +16,22 @@ const steps = [
   { id: "release", command: "npm", args: ["run", "test:release"] },
 ];
 
-function save(output, report) {
+const renameDelays = [50, 100, 200, 400, 800];
+async function save(output, report, { platform = process.platform, rename = renameSync, wait = delay } = {}) {
   mkdirSync(path.dirname(output), { recursive: true });
   const temporary = `${output}.tmp`;
   writeFileSync(temporary, JSON.stringify(report, null, 2) + "\n");
-  renameSync(temporary, output);
+  // A short-lived Windows file handle can deny replacement. Retry only the
+  // atomic rename so the last complete report stays visible and commands run once.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rename(temporary, output);
+      return;
+    } catch (error) {
+      if (platform !== "win32" || !["EPERM", "EACCES", "EBUSY"].includes(error.code) || attempt >= renameDelays.length) throw error;
+      await wait(renameDelays[attempt]);
+    }
+  }
 }
 
 export function executeStep(step, cwd, environment, { signal } = {}) {
@@ -85,6 +97,7 @@ export async function runVerification({
   environment = process.env,
   commit = environment.GITHUB_SHA ?? (spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout?.trim() || null),
   execute = step => executeStep(step, cwd, environment),
+  publication,
 } = {}) {
   const ci = {
     runId: environment.GITHUB_RUN_ID ?? null,
@@ -99,12 +112,12 @@ export async function runVerification({
     status: "running", startedAt: new Date().toISOString(), finishedAt: null, artifact: null,
     steps: steps.map(step => ({ id: step.id, command: [step.command, ...step.args].join(" "), status: "not_run", startedAt: null, finishedAt: null, exitCode: null, signal: null })),
   };
-  save(output, report);
+  await save(output, report, publication);
   for (let index = 0; index < steps.length; index++) {
     const item = report.steps[index];
     item.status = "running";
     item.startedAt = new Date().toISOString();
-    save(output, report);
+    await save(output, report, publication);
     try {
       const result = await execute(steps[index]);
       item.exitCode = result.exitCode ?? null;
@@ -119,7 +132,7 @@ export async function runVerification({
       report.status = item.status;
       break;
     }
-    save(output, report);
+    await save(output, report, publication);
   }
   if (report.status === "running") {
     try {
@@ -132,7 +145,7 @@ export async function runVerification({
     }
   }
   report.finishedAt = new Date().toISOString();
-  save(output, report);
+  await save(output, report, publication);
   return report;
 }
 
