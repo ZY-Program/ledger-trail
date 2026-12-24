@@ -1,4 +1,6 @@
-# 清账 · 本地账本
+# 账迹 · 本地账本
+
+**LedgerTrail** 是一个本地优先的个人账本工具。账单原始证据留在本机，流水、复核与统计可追溯检查。
 
 本地优先、单机使用。支持微信、支付宝、建设银行借记卡、工商银行借记卡及工商银行银联/VISA 信用卡；可导入 CSV、TXT、XLSX。保留原始证据，按支付顺序、提现充值、理财和银行互转对账；疑点进入人工复核，统计按复式口径去重。
 
@@ -37,7 +39,7 @@ npm run package
 npm run test:release
 ```
 
-也可以先安装 Chromium，再执行 `npm run verify`。`npm start` 从源码生产构建启动；`npm run package` 产出 `dist/Billing.zip` 和校验文件。**验收脚本从 ZIP 解压后在临时目录运行，不使用开发服务或你的账本。** 需要数据差分时使用 [只读双副本流程](docs/operations.md#差分验收)。
+也可以先安装 Chromium，再执行 `npm run verify`。`npm start` 从源码生产构建启动；`npm run package` 产出 `dist/LedgerTrail.zip` 和校验文件。**验收脚本从 ZIP 解压后在临时目录运行，不使用开发服务或你的账本。** 需要数据差分时使用 [只读双副本流程](docs/operations.md#差分验收)。
 
 ## 导航
 
